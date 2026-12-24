@@ -12,6 +12,8 @@ struct ControlView: View {
     @State private var text = ""
     @State private var sending = false
     @State private var note = ""
+    @State private var comboBusy: String?
+    @State private var comboNote = ""
     @State private var alert: AlertItem?
     @FocusState private var editorFocused: Bool
 
@@ -38,7 +40,7 @@ struct ControlView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppBackground())
             .navigationTitle("控制")
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await store.refresh(baseURL: model.baseURL) }
@@ -114,11 +116,19 @@ struct ControlView: View {
         Card(title: "快捷组合键", systemImage: "command") {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(combos) { item in
-                    GhostButton(title: item.title) {
+                    GhostButton(title: comboBusy == item.keys ? "发送中…" : item.title, disabled: comboBusy != nil) {
                         Task { await sendCombo(item.keys) }
                     }
                 }
             }
+            if comboBusy != nil {
+                SpinnerRow(text: "正在发送组合键…")
+            } else if !comboNote.isEmpty {
+                Text(comboNote).font(.caption).foregroundStyle(.secondary)
+            }
+            Text("每个按钮按下后会把对应按键发送到掌机当前连接的设备，发送期间按钮会显示「发送中…」。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -153,9 +163,15 @@ struct ControlView: View {
 
     @MainActor
     private func sendCombo(_ keys: String) async {
+        comboBusy = keys
+        comboNote = ""
+        defer { comboBusy = nil }
         do {
             let j = try await APIClient(baseURL: model.baseURL).postJSON("/api/combo", body: ["keys": keys], timeout: 40)
-            if !j.isOK {
+            if j.isOK {
+                let title = combos.first(where: { $0.keys == keys })?.title ?? keys
+                comboNote = "已发送 \(title)"
+            } else {
                 alert = AlertItem(title: "组合键失败", message: j.replyText.isEmpty ? "设备返回失败" : j.replyText)
             }
         } catch {

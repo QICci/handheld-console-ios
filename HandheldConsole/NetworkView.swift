@@ -32,7 +32,7 @@ struct NetworkView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppBackground())
             .navigationTitle("网络")
             .navigationBarTitleDisplayMode(.inline)
             .task {

@@ -1,5 +1,65 @@
 import SwiftUI
 
+// MARK: - 液态玻璃（iOS 26）兼容层
+
+/// 全局背景：低版本是分组背景色；iOS 26 上额外铺一层柔和色块给液态玻璃折射。
+struct AppBackground: View {
+    var body: some View {
+        ZStack {
+            Color(uiColor: .systemGroupedBackground)
+            Circle()
+                .fill(Color(red: 0.16, green: 0.52, blue: 0.95).opacity(0.20))
+                .frame(width: 320, height: 320)
+                .blur(radius: 70)
+                .offset(x: -130, y: -260)
+            Circle()
+                .fill(Color(red: 0.22, green: 0.78, blue: 0.72).opacity(0.16))
+                .frame(width: 300, height: 300)
+                .blur(radius: 80)
+                .offset(x: 150, y: 300)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+extension View {
+    /// 卡片表面：iOS 26 用原生 Liquid Glass（受系统外观里的液态度调节）；低版本用实心卡片 + 描边。
+    @ViewBuilder
+    func glassSurface(cornerRadius: CGFloat = 20) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            self
+                .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground)))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
+        }
+    }
+}
+
+/// 按钮液态玻璃样式：iOS 26 用系统 .glass / .glassProminent，低版本回退 .bordered / .borderedProminent。
+struct GlassButtonStyleModifier: ViewModifier {
+    let prominent: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            if prominent {
+                content.buttonStyle(.glassProminent)
+            } else {
+                content.buttonStyle(.glass)
+            }
+        } else {
+            if prominent {
+                content.buttonStyle(.borderedProminent)
+            } else {
+                content.buttonStyle(.bordered)
+            }
+        }
+    }
+}
+
 // MARK: - 通用组件
 
 struct Card<Content: View>: View {
@@ -28,14 +88,7 @@ struct Card<Content: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-        )
+        .glassSurface(cornerRadius: 20)
     }
 }
 
@@ -59,7 +112,7 @@ struct ActionButton: View {
             .padding(.vertical, 9)
             .padding(.horizontal, 6)
         }
-        .buttonStyle(.borderedProminent)
+        .modifier(GlassButtonStyleModifier(prominent: true))
         .tint(tint)
         .disabled(disabled)
     }
@@ -85,7 +138,7 @@ struct GhostButton: View {
             .padding(.vertical, 9)
             .padding(.horizontal, 6)
         }
-        .buttonStyle(.bordered)
+        .modifier(GlassButtonStyleModifier(prominent: false))
         .tint(tint)
         .disabled(disabled)
     }
@@ -96,12 +149,21 @@ struct Pill: View {
     var color: Color = .accentColor
 
     var body: some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(color.opacity(0.16)))
-            .foregroundStyle(color)
+        if #available(iOS 26.0, *) {
+            Text(text)
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .foregroundStyle(color)
+                .glassEffect(.regular.tint(color.opacity(0.30)), in: Capsule())
+        } else {
+            Text(text)
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(color.opacity(0.16)))
+                .foregroundStyle(color)
+        }
     }
 }
 
@@ -130,18 +192,29 @@ struct ErrorBanner: View {
 
     var body: some View {
         if let message, !message.isEmpty {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .font(.footnote)
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if #available(iOS 26.0, *) {
+                banner(message)
+                    .glassEffect(.regular.tint(.orange.opacity(0.35)),
+                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                banner(message)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.orange.opacity(0.12)))
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.orange.opacity(0.12)))
         }
+    }
+
+    private func banner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .font(.footnote)
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(10)
     }
 }
 
@@ -167,7 +240,9 @@ struct ScreenPreview: View {
     @State private var image: UIImage?
     @State private var lastError: String?
     @State private var loading = false
-    @State private var auto = false
+    // 记忆：自动刷新开关与刷新间隔（退出重进保持上次选择）
+    @AppStorage("screenAutoRefresh") private var auto = false
+    @AppStorage("screenAutoRefreshInterval") private var interval = 1.0
 
     var body: some View {
         Card(title: "掌机屏幕", systemImage: "rectangle.on.rectangle") {
@@ -201,14 +276,26 @@ struct ScreenPreview: View {
                 }
                 .fixedSize()
             }
+            if auto {
+                HStack(spacing: 8) {
+                    Text("刷新间隔").font(.footnote).foregroundStyle(.secondary)
+                    Picker("刷新间隔", selection: $interval) {
+                        Text("0.5 秒").tag(0.5)
+                        Text("1 秒").tag(1.0)
+                        Text("2 秒").tag(2.0)
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
         }
         .task {
             await load()
         }
-        .task(id: auto) {
+        .task(id: "\(auto)-\(interval)") {
             guard auto else { return }
             while !Task.isCancelled && auto {
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                let ns = UInt64(max(0.25, interval) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: ns)
                 if Task.isCancelled || !auto { break }
                 await load()
             }

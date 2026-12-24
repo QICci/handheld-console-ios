@@ -9,6 +9,8 @@ struct SystemView: View {
     @State private var vol: VolumeState?
     @State private var volLevel: Double = 5
     @State private var volLoaded = false
+    @State private var editingBright = false
+    @State private var editingVol = false
     @State private var storage: StorageInfo?
     @State private var storageError: String?
     @State private var alert: AlertItem?
@@ -28,10 +30,11 @@ struct SystemView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppBackground())
             .navigationTitle("系统")
             .navigationBarTitleDisplayMode(.inline)
             .task { await loadAll() }
+            .task { await syncLoop() }
             .refreshable {
                 await loadAll()
                 await store.refresh(baseURL: model.baseURL)
@@ -61,6 +64,7 @@ struct SystemView: View {
             HStack {
                 Image(systemName: "sun.min").foregroundStyle(.secondary).font(.footnote)
                 Slider(value: $brightRaw, in: Double(bright?.min ?? 13)...Double(bright?.max ?? 255), step: 1) { editing in
+                    editingBright = editing
                     if !editing { Task { await applyBright() } }
                 }
                 Image(systemName: "sun.max.fill").foregroundStyle(.secondary).font(.footnote)
@@ -75,6 +79,7 @@ struct SystemView: View {
             HStack {
                 Image(systemName: "speaker.fill").foregroundStyle(.secondary).font(.footnote)
                 Slider(value: $volLevel, in: 0...10, step: 1) { editing in
+                    editingVol = editing
                     if !editing { Task { await applyVolume() } }
                 }
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary).font(.footnote)
@@ -190,7 +195,9 @@ struct SystemView: View {
     @MainActor
     private func applyBright() async {
         do {
-            bright = try await APIClient(baseURL: model.baseURL).setBrightness(raw: Int(brightRaw))
+            let b = try await APIClient(baseURL: model.baseURL).setBrightness(raw: Int(brightRaw))
+            bright = b
+            brightRaw = Double(b.raw)
         } catch {
             alert = AlertItem(title: "设置亮度失败", message: error.localizedDescription)
         }
@@ -199,9 +206,32 @@ struct SystemView: View {
     @MainActor
     private func applyVolume() async {
         do {
-            vol = try await APIClient(baseURL: model.baseURL).setVolume(level: Int(volLevel))
+            let v = try await APIClient(baseURL: model.baseURL).setVolume(level: Int(volLevel))
+            vol = v
+            volLevel = Double(v.level)
         } catch {
             alert = AlertItem(title: "设置音量失败", message: error.localizedDescription)
+        }
+    }
+
+    /// 每秒从设备拉一次亮度/音量，设备端（按键/菜单）改了就同步到滑块（双向同步）。
+    /// 手指正在拖动滑块时跳过对应项的覆盖，松手后 applyXxx 会写回设备。
+    @MainActor
+    private func syncLoop() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if Task.isCancelled { break }
+            let api = APIClient(baseURL: model.baseURL)
+            if !editingBright, let b = try? await api.brightness() {
+                bright = b
+                brightRaw = Double(b.raw)
+                brightLoaded = true
+            }
+            if !editingVol, let v = try? await api.volume() {
+                vol = v
+                volLevel = Double(v.level)
+                volLoaded = true
+            }
         }
     }
 

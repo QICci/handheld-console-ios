@@ -90,7 +90,7 @@ struct OnboardingView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppBackground())
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 host = model.host
@@ -134,13 +134,15 @@ struct MainView: View {
         }
         .task {
             await store.refresh(baseURL: model.baseURL)
+            _ = try? await APIClient(baseURL: model.baseURL).postJSON("/api/client/bind", body: ["client": "iphone"], timeout: 6)
         }
         .task {
-            // 每 5 秒刷新一次状态
+            // 每 5 秒刷新一次状态，并给设备端发一次“iPhone 已绑定”心跳（设备端显示 已绑定：IPHONE）
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if Task.isCancelled { break }
                 await store.refresh(baseURL: model.baseURL)
+                _ = try? await APIClient(baseURL: model.baseURL).postJSON("/api/client/bind", body: ["client": "iphone"], timeout: 6)
             }
         }
     }

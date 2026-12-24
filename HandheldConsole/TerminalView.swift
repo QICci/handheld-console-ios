@@ -12,7 +12,7 @@ struct TerminalEntry: Identifiable {
 struct TerminalView: View {
     @Environment(AppModel.self) private var model
     @State private var command = ""
-    @State private var timeout = 30.0
+    @AppStorage("terminalTimeout") private var timeout = 30.0
     @State private var running = false
     @State private var history: [TerminalEntry] = []
     @State private var alert: AlertItem?
@@ -96,7 +96,7 @@ struct TerminalView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppBackground())
             .navigationTitle("终端")
             .navigationBarTitleDisplayMode(.inline)
             .alert(item: $alert) { item in
