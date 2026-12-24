@@ -5,6 +5,8 @@ import Observation
 final class AppModel {
     var host: String
     var port: Int
+    /// wifid 的 TCP 行 JSON 端口（v2 会话/输入/HID；默认 8765）
+    var wifidPort: Int
     var pairKey: String
     var bound: Bool
 
@@ -13,6 +15,8 @@ final class AppModel {
         host = d.string(forKey: "deviceHost") ?? "192.168.1.22"
         let saved = d.integer(forKey: "devicePort")
         port = saved > 0 ? saved : 8080
+        let savedWifid = d.integer(forKey: "deviceWifidPort")
+        wifidPort = savedWifid > 0 ? savedWifid : 8765
         pairKey = d.string(forKey: "devicePairKey") ?? ""
         bound = d.bool(forKey: "deviceBound")
     }
@@ -26,14 +30,17 @@ final class AppModel {
         APIClient(baseURL: baseURL, key: pairKey)
     }
 
-    func bind(host h: String, port p: Int, key k: String) {
+    /// wifidPort 传 0（默认）表示保持当前/默认 8765，仅深链显式给出 wifid 参数时覆盖。
+    func bind(host h: String, port p: Int, key k: String, wifidPort wp: Int = 0) {
         host = h
         port = p
+        if wp > 0 { wifidPort = wp } else if wifidPort <= 0 { wifidPort = 8765 }
         pairKey = k.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         bound = true
         let d = UserDefaults.standard
         d.set(host, forKey: "deviceHost")
         d.set(port, forKey: "devicePort")
+        d.set(wifidPort, forKey: "deviceWifidPort")
         d.set(pairKey, forKey: "devicePairKey")
         d.set(true, forKey: "deviceBound")
     }
@@ -51,7 +58,8 @@ final class AppModel {
         guard let h = items.first(where: { $0.name == "host" })?.value, !h.isEmpty else { return }
         let p = Int(items.first(where: { $0.name == "port" })?.value ?? "") ?? 8080
         let k = items.first(where: { $0.name == "key" })?.value ?? ""
-        bind(host: h, port: p, key: k.isEmpty ? pairKey : k)
+        let wp = Int(items.first(where: { $0.name == "wifid" })?.value ?? "") ?? 0
+        bind(host: h, port: p, key: k.isEmpty ? pairKey : k, wifidPort: wp)
     }
 }
 

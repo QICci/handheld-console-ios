@@ -126,12 +126,15 @@ struct GhostButton: View {
     var systemImage: String? = nil
     var tint: Color = .accentColor
     var disabled: Bool = false
+    var progress: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let systemImage {
+                if progress {
+                    ProgressView().controlSize(.mini)
+                } else if let systemImage {
                     Image(systemName: systemImage)
                 }
                 Text(title).lineLimit(1)
@@ -245,6 +248,105 @@ struct ErrorBanner: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(10)
+    }
+}
+
+/// 通用提示条：暂停锁定 / 纯键盘模式 / 旧固件降级等（非错误，但需要用户注意）
+struct NoticeBanner: View {
+    let message: String
+    var color: Color = .orange
+    var systemImage: String = "exclamationmark.triangle.fill"
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            row
+                .glassEffect(.regular.tint(color.opacity(0.30)),
+                             in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else {
+            row
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(color.opacity(0.12)))
+        }
+    }
+
+    private var row: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: systemImage)
+                .foregroundStyle(color)
+                .font(.footnote.weight(.semibold))
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(10)
+    }
+}
+
+/// 导航入口行（跳转到 v2 子页面：虚拟触控板 / 特殊键 / 片段库）
+struct LinkRow<Destination: View>: View {
+    let title: String
+    var systemImage: String = "chevron.right.circle"
+    var subtitle: String? = nil
+    var tint: Color = .accentColor
+    var disabled: Bool = false
+    @ViewBuilder var destination: () -> Destination
+
+    init(title: String, systemImage: String = "chevron.right.circle", subtitle: String? = nil,
+         tint: Color = .accentColor, disabled: Bool = false,
+         @ViewBuilder destination: @escaping () -> Destination) {
+        self.title = title
+        self.systemImage = systemImage
+        self.subtitle = subtitle
+        self.tint = tint
+        self.disabled = disabled
+        self.destination = destination
+    }
+
+    var body: some View {
+        if disabled {
+            rowContent
+                .opacity(0.5)
+        } else {
+            NavigationLink {
+                destination()
+            } label: {
+                rowContent
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var rowContent: some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(uiColor: .tertiarySystemBackground))
+        )
+        .contentShape(Rectangle())
     }
 }
 

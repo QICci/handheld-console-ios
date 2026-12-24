@@ -125,7 +125,14 @@ struct OnboardingView: View {
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(DeviceStore.self) private var store
+    @Environment(SessionStore.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab = 0
+
+    /// 心跳循环的启动键：设备/密钥变化、或前后台切换都会重启它
+    private var heartbeatKey: String {
+        "\(model.host)|\(model.wifidPort)|\(model.pairKey)|\(scenePhase == .active ? 1 : 0)"
+    }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -157,6 +164,14 @@ struct MainView: View {
                 await store.refresh(client: model.client)
                 _ = try? await model.client.postJSON("/api/client/bind", body: ["client": "iphone"], timeout: 6)
             }
+        }
+        // v2 会话心跳：前台每 4.5 秒一次；退后台/断开停止心跳并释放所有按住的 HID 按键；回前台立即心跳+刷新
+        .task(id: heartbeatKey) {
+            guard scenePhase == .active else {
+                await session.handleBackground(model: model)
+                return
+            }
+            await session.runLoop(model: model)
         }
     }
 }

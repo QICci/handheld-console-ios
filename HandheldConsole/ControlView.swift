@@ -9,6 +9,7 @@ struct ComboItem: Identifiable {
 struct ControlView: View {
     @Environment(AppModel.self) private var model
     @Environment(DeviceStore.self) private var store
+    @Environment(SessionStore.self) private var session
     @State private var text = ""
     @State private var sending = false
     @State private var note = ""
@@ -16,6 +17,8 @@ struct ControlView: View {
     @State private var comboNote = ""
     @State private var alert: AlertItem?
     @FocusState private var editorFocused: Bool
+    // v2：键盘布局（随 type 发送；也用于 HID 文本相关提示）
+    @AppStorage("inputLayout") private var inputLayout = "us"
 
     private let combos: [ComboItem] = [
         ComboItem(title: "显示桌面", keys: "win+d"),
@@ -32,7 +35,10 @@ struct ControlView: View {
                 VStack(spacing: 12) {
                     ErrorBanner(message: store.error)
                     statusCard
+                    SessionCard()
                     ScreenPreview()
+                    v2ToolsCard
+                    layoutCard
                     inputCard
                     comboCard
                 }
@@ -73,8 +79,61 @@ struct ControlView: View {
         }
     }
 
+    // MARK: - v2 入口
+
+    private var v2ToolsCard: some View {
+        Card(title: "v2 控制工具", systemImage: "square.grid.2x2") {
+            LinkRow(title: "虚拟触控板", systemImage: "hand.tap",
+                    subtitle: touchpadSubtitle) {
+                TouchpadView()
+            }
+            LinkRow(title: "特殊键面板", systemImage: "keyboard",
+                    subtitle: "F1–F12 · 方向键 · Home/End/PgUp/PgDn/Del/Esc/Tab/Enter/Backspace · 组合修饰键") {
+                SpecialKeysView()
+            }
+            LinkRow(title: "片段库", systemImage: "list.bullet.rectangle",
+                    subtitle: snippetsSubtitle) {
+                SnippetsView()
+            }
+            if let tip = session.inputBlockedReason {
+                NoticeBanner(message: "\(tip)。发送类控件已禁用。", color: .orange, systemImage: "lock.fill")
+            }
+        }
+    }
+
+    private var touchpadSubtitle: String {
+        if session.hidUnsupported { return "设备端需升级：固件不支持 HID 鼠标/触控板" }
+        if let st = session.hidStatus {
+            if st.isKeyboardOnly { return "纯键盘模式：触控板已禁用（仅键盘输入）" }
+            if !st.enabled { return "HID 鼠标当前未启用" }
+            return "拖动移动 · 左/中/右键按住 · 滚轮 · 状态：\(st.modeDisplay)"
+        }
+        return "鼠标移动/按键/滚轮/拖拽 · 触控"
+    }
+
+    private var snippetsSubtitle: String {
+        "列表/新建/编辑/删除 · 延时与字数预览 · 发送进度/中断 · 模板变量 · 敏感模式"
+    }
+
+    private var layoutCard: some View {
+        Card(title: "键盘布局", systemImage: "globe") {
+            Picker("键盘布局", selection: $inputLayout) {
+                Text("US").tag("us")
+                Text("UK").tag("uk")
+                Text("DE").tag("de")
+            }
+            .pickerStyle(.segmented)
+            Text("文字输入、组合键与片段发送都会携带所选布局（layout）。设备端按该布局映射键位；实体/虚拟 HID 键盘的当前布局见触控板页状态。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var inputCard: some View {
         Card(title: "文字输入", systemImage: "keyboard") {
+            if let reason = session.inputBlockedReason {
+                NoticeBanner(message: reason, color: .orange, systemImage: "lock.fill")
+            }
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text("输入要发送到掌机的内容…")
@@ -89,24 +148,27 @@ struct ControlView: View {
                     .frame(minHeight: 110)
                     .scrollContentBackground(.hidden)
                     .focused($editorFocused)
+                    .disabled(session.inputBlocked)
             }
             .padding(8)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color(uiColor: .tertiarySystemBackground))
             )
+            .opacity(session.inputBlocked ? 0.6 : 1)
             if !note.isEmpty {
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                ActionButton(title: sending ? "发送中…" : "发送并键入", systemImage: "paperplane.fill", disabled: sending || text.isEmpty) {
+                ActionButton(title: sending ? "发送中…" : "发送并键入", systemImage: "paperplane.fill",
+                             disabled: sending || text.isEmpty || session.inputBlocked) {
                     Task { await sendText() }
                 }
                 GhostButton(title: "中断", systemImage: "stop.fill", tint: .red, disabled: !sending) {
                     Task { await abort() }
                 }
             }
-            Text("文字会以 USB 键盘方式逐字键入到掌机当前连接的设备；长文本请用「中断」停止。")
+            Text("文字经 wifid（回退 webd）以 USB 键盘方式逐字键入到掌机当前连接的设备，布局 \(inputLayout.uppercased())；长文本请用「中断」停止。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -114,9 +176,13 @@ struct ControlView: View {
 
     private var comboCard: some View {
         Card(title: "快捷组合键", systemImage: "command") {
+            if let reason = session.inputBlockedReason {
+                NoticeBanner(message: reason, color: .orange, systemImage: "lock.fill")
+            }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(combos) { item in
-                    GhostButton(title: comboBusy == item.keys ? "发送中…" : item.title, disabled: comboBusy != nil) {
+                    GhostButton(title: comboBusy == item.keys ? "发送中…" : item.title,
+                                disabled: comboBusy != nil || session.inputBlocked) {
                         Task { await sendCombo(item.keys) }
                     }
                 }
@@ -126,7 +192,7 @@ struct ControlView: View {
             } else if !comboNote.isEmpty {
                 Text(comboNote).font(.caption).foregroundStyle(.secondary)
             }
-            Text("每个按钮按下后会把对应按键发送到掌机当前连接的设备，发送期间按钮会显示「发送中…」。")
+            Text("每个按钮按下后会把对应按键发送到掌机当前连接的设备，发送期间按钮会显示「发送中…」。更多特殊键见上方「特殊键面板」。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -136,16 +202,16 @@ struct ControlView: View {
     private func sendText() async {
         let payload = text
         guard !payload.isEmpty else { return }
+        guard !session.inputBlocked else {
+            alert = AlertItem(title: "发送失败", message: session.inputBlockedReason ?? "输入已锁定")
+            return
+        }
         sending = true
         note = ""
         defer { sending = false }
         do {
-            let j = try await model.client.postJSON("/api/type", body: ["text": payload], timeout: 220)
-            if j.isOK {
-                note = "已发送 \(payload.count) 个字符"
-            } else {
-                alert = AlertItem(title: "发送失败", message: j.replyText.isEmpty ? "设备返回失败" : j.replyText)
-            }
+            try await session.sendType(payload, layout: inputLayout, model: model)
+            note = "已发送 \(payload.count) 个字符"
         } catch {
             alert = AlertItem(title: "发送失败", message: error.localizedDescription)
         }
@@ -154,8 +220,7 @@ struct ControlView: View {
     @MainActor
     private func abort() async {
         do {
-            let j = try await model.client.postJSON("/api/abort", timeout: 10)
-            note = j.isOK ? "已发送中断请求" : (j.replyText.isEmpty ? "中断失败" : j.replyText)
+            note = try await session.abortInput(model: model)
         } catch {
             alert = AlertItem(title: "中断失败", message: error.localizedDescription)
         }
@@ -163,17 +228,17 @@ struct ControlView: View {
 
     @MainActor
     private func sendCombo(_ keys: String) async {
+        guard !session.inputBlocked else {
+            alert = AlertItem(title: "组合键失败", message: session.inputBlockedReason ?? "输入已锁定")
+            return
+        }
         comboBusy = keys
         comboNote = ""
         defer { comboBusy = nil }
         do {
-            let j = try await model.client.postJSON("/api/combo", body: ["keys": keys], timeout: 40)
-            if j.isOK {
-                let title = combos.first(where: { $0.keys == keys })?.title ?? keys
-                comboNote = "已发送 \(title)"
-            } else {
-                alert = AlertItem(title: "组合键失败", message: j.replyText.isEmpty ? "设备返回失败" : j.replyText)
-            }
+            try await session.sendCombo(keys, model: model)
+            let title = combos.first(where: { $0.keys == keys })?.title ?? keys
+            comboNote = "已发送 \(title)"
         } catch {
             alert = AlertItem(title: "组合键失败", message: error.localizedDescription)
         }

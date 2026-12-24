@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(DeviceStore.self) private var store
     @State private var host = ""
     @State private var port = ""
+    @State private var wifidPort = ""
     @State private var key = ""
     @State private var alert: AlertItem?
     @State private var testing = false
@@ -35,6 +36,12 @@ struct SettingsView: View {
                                 .keyboardType(.numberPad)
                         }
                         HStack {
+                            Text("wifid 端口").font(.subheadline).frame(width: 76, alignment: .leading)
+                            TextField("8765", text: $wifidPort)
+                                .textFieldStyle(.roundedBorder)
+                                .keyboardType(.numberPad)
+                        }
+                        HStack {
                             Text("密钥").font(.subheadline).frame(width: 76, alignment: .leading)
                             TextField("二维码下方的 6 位密钥", text: $key)
                                 .textFieldStyle(.roundedBorder)
@@ -61,8 +68,9 @@ struct SettingsView: View {
                         KeyValueRow(key: "版本", value: version)
                         KeyValueRow(key: "平台", value: "iOS 17+ · SwiftUI")
                         KeyValueRow(key: "当前设备", value: "\(model.host):\(model.port)")
+                        KeyValueRow(key: "wifid（v2）", value: "\(model.host):\(model.wifidPort)")
                         KeyValueRow(key: "配对密钥", value: model.pairKey.isEmpty ? "未设置" : model.pairKey)
-                        Text("本 App 通过局域网 HTTP 接口连接掌机上的控制服务（webd，默认端口 8080）。构建产物为未签名 ipa，可使用 Sideloadly / AltStore 自签安装。")
+                        Text("本 App 通过局域网 HTTP 接口连接掌机上的控制服务（webd，默认端口 8080）；v2 的会话/片段/HID 走 wifid 的 TCP 行 JSON 端口（默认 8765）。构建产物为未签名 ipa，可使用 Sideloadly / AltStore 自签安装。")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -84,6 +92,7 @@ struct SettingsView: View {
             .onAppear {
                 host = model.host
                 port = String(model.port)
+                wifidPort = String(model.wifidPort)
                 key = model.pairKey
             }
             .alert(item: $alert) { item in
@@ -99,12 +108,17 @@ struct SettingsView: View {
             alert = AlertItem(title: "地址无效", message: "请检查设备地址和端口。")
             return
         }
+        let w = Int(wifidPort.trimmingCharacters(in: .whitespaces)) ?? 8765
+        guard w > 0, w < 65536 else {
+            alert = AlertItem(title: "地址无效", message: "请检查 wifid 端口（默认 8765）。")
+            return
+        }
         guard !k.isEmpty else {
             alert = AlertItem(title: "密钥为空", message: "请填写掌机屏幕二维码下方的 6 位配对密钥。")
             return
         }
-        model.bind(host: h, port: p, key: k)
-        alert = AlertItem(title: "已保存", message: "已绑定 \(h):\(p)")
+        model.bind(host: h, port: p, key: k, wifidPort: w)
+        alert = AlertItem(title: "已保存", message: "已绑定 \(h):\(p)（wifid \(h):\(w)）")
     }
 
     @MainActor
