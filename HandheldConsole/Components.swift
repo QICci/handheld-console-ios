@@ -97,12 +97,15 @@ struct ActionButton: View {
     var systemImage: String? = nil
     var tint: Color = .accentColor
     var disabled: Bool = false
+    var progress: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let systemImage {
+                if progress {
+                    ProgressView().controlSize(.mini)
+                } else if let systemImage {
                     Image(systemName: systemImage)
                 }
                 Text(title).lineLimit(1)
@@ -141,6 +144,33 @@ struct GhostButton: View {
         .modifier(GlassButtonStyleModifier(prominent: false))
         .tint(tint)
         .disabled(disabled)
+    }
+}
+
+/// WiFi 信号格数：按 "−55 dBm" 这类信号值显示 1~4 格（越强格数越多）
+struct SignalBars: View {
+    let signal: String
+
+    private var level: Int {
+        let cleaned = signal.replacingOccurrences(of: "−", with: "-")
+        let token = cleaned.split(separator: " ").first.map(String.init) ?? cleaned
+        guard let dbm = Int(token) else { return 0 }
+        if dbm >= -60 { return 4 }
+        if dbm >= -70 { return 3 }
+        if dbm >= -80 { return 2 }
+        if dbm >= -90 { return 1 }
+        return 0
+    }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<4, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(i < level ? Color.accentColor : Color.secondary.opacity(0.25))
+                    .frame(width: 3, height: CGFloat(5 + i * 4))
+            }
+        }
+        .accessibilityLabel(level > 0 ? "信号 \(level) 格" : "信号未知")
     }
 }
 
@@ -268,7 +298,11 @@ struct ScreenPreview: View {
             }
             ErrorBanner(message: lastError)
             HStack(spacing: 8) {
-                GhostButton(title: loading ? "刷新中…" : "刷新屏幕", systemImage: "arrow.clockwise", disabled: loading) {
+                // 自动刷新开启时：按钮固定为不可点击的「自动刷新中…」+ 转圈，不再随每次请求在 刷新屏幕/刷新中 间跳动
+                GhostButton(title: auto ? "自动刷新中…" : (loading ? "刷新中…" : "刷新屏幕"),
+                            systemImage: auto ? nil : "arrow.clockwise",
+                            disabled: auto || loading,
+                            progress: auto) {
                     Task { await load() }
                 }
                 Toggle(isOn: $auto) {
@@ -307,7 +341,7 @@ struct ScreenPreview: View {
         loading = true
         defer { loading = false }
         do {
-            let data = try await APIClient(baseURL: model.baseURL).getData("/api/screen.png", timeout: 20)
+            let data = try await model.client.getData("/api/screen.png", timeout: 20)
             if let ui = UIImage(data: data) {
                 image = ui
                 lastError = nil

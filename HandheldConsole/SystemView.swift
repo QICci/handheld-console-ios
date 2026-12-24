@@ -37,7 +37,7 @@ struct SystemView: View {
             .task { await syncLoop() }
             .refreshable {
                 await loadAll()
-                await store.refresh(baseURL: model.baseURL)
+                await store.refresh(client: model.client)
             }
             .alert(item: $alert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("好")))
@@ -173,7 +173,7 @@ struct SystemView: View {
 
     @MainActor
     private func loadAll() async {
-        let api = APIClient(baseURL: model.baseURL)
+        let api = model.client
         if let b = try? await api.brightness() {
             bright = b
             brightRaw = Double(b.raw)
@@ -195,7 +195,7 @@ struct SystemView: View {
     @MainActor
     private func applyBright() async {
         do {
-            let b = try await APIClient(baseURL: model.baseURL).setBrightness(raw: Int(brightRaw))
+            let b = try await model.client.setBrightness(raw: Int(brightRaw))
             bright = b
             brightRaw = Double(b.raw)
         } catch {
@@ -206,7 +206,7 @@ struct SystemView: View {
     @MainActor
     private func applyVolume() async {
         do {
-            let v = try await APIClient(baseURL: model.baseURL).setVolume(level: Int(volLevel))
+            let v = try await model.client.setVolume(level: Int(volLevel))
             vol = v
             volLevel = Double(v.level)
         } catch {
@@ -221,7 +221,7 @@ struct SystemView: View {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             if Task.isCancelled { break }
-            let api = APIClient(baseURL: model.baseURL)
+            let api = model.client
             if !editingBright, let b = try? await api.brightness() {
                 bright = b
                 brightRaw = Double(b.raw)
@@ -238,7 +238,7 @@ struct SystemView: View {
     @MainActor
     private func doPower(_ action: String) async {
         do {
-            let j = try await APIClient(baseURL: model.baseURL).postJSON("/api/power", body: ["action": action], timeout: 20)
+            let j = try await model.client.postJSON("/api/power", body: ["action": action], timeout: 20)
             if !j.isOK {
                 alert = AlertItem(title: "操作失败", message: j.replyText.isEmpty ? "设备返回失败" : j.replyText)
             }

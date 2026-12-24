@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(DeviceStore.self) private var store
     @State private var host = ""
     @State private var port = ""
+    @State private var key = ""
     @State private var alert: AlertItem?
     @State private var testing = false
 
@@ -33,6 +34,14 @@ struct SettingsView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .keyboardType(.numberPad)
                         }
+                        HStack {
+                            Text("密钥").font(.subheadline).frame(width: 76, alignment: .leading)
+                            TextField("二维码下方的 6 位密钥", text: $key)
+                                .textFieldStyle(.roundedBorder)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .font(.system(.body, design: .monospaced))
+                        }
                         HStack(spacing: 8) {
                             ActionButton(title: "保存并重连", systemImage: "checkmark") { apply() }
                             GhostButton(title: testing ? "测试中…" : "测试连接", systemImage: "antenna.radiowaves.left.and.right", disabled: testing) {
@@ -52,13 +61,14 @@ struct SettingsView: View {
                         KeyValueRow(key: "版本", value: version)
                         KeyValueRow(key: "平台", value: "iOS 17+ · SwiftUI")
                         KeyValueRow(key: "当前设备", value: "\(model.host):\(model.port)")
+                        KeyValueRow(key: "配对密钥", value: model.pairKey.isEmpty ? "未设置" : model.pairKey)
                         Text("本 App 通过局域网 HTTP 接口连接掌机上的控制服务（webd，默认端口 8080）。构建产物为未签名 ipa，可使用 Sideloadly / AltStore 自签安装。")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
 
                     Card(title: "扫码绑定说明", systemImage: "qrcode.viewfinder") {
-                        Text("在掌机上按 M 键打开菜单，用相机扫描左侧二维码：\n1. 二维码内容是 hhctl://bind?host=<设备IP>&port=8080\n2. 系统会打开本 App 并自动绑定\n3. 绑定后进入主界面，可随时在「设置」里解绑或改地址")
+                        Text("在掌机上按 M 键打开菜单，用相机扫描左侧二维码：\n1. 二维码内容是 hhctl://bind?host=<设备IP>&port=8080&key=<密钥>\n2. 系统会打开本 App 并自动完成绑定（地址、端口、密钥都会带上）\n3. 绑定后进入主界面，可随时在「设置」里解绑或改地址")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -74,6 +84,7 @@ struct SettingsView: View {
             .onAppear {
                 host = model.host
                 port = String(model.port)
+                key = model.pairKey
             }
             .alert(item: $alert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("好")))
@@ -83,11 +94,16 @@ struct SettingsView: View {
 
     private func apply() {
         let h = host.trimmingCharacters(in: .whitespaces)
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !h.isEmpty, let p = Int(port), p > 0, p < 65536 else {
             alert = AlertItem(title: "地址无效", message: "请检查设备地址和端口。")
             return
         }
-        model.bind(host: h, port: p)
+        guard !k.isEmpty else {
+            alert = AlertItem(title: "密钥为空", message: "请填写掌机屏幕二维码下方的 6 位配对密钥。")
+            return
+        }
+        model.bind(host: h, port: p, key: k)
         alert = AlertItem(title: "已保存", message: "已绑定 \(h):\(p)")
     }
 
@@ -96,8 +112,10 @@ struct SettingsView: View {
         testing = true
         defer { testing = false }
         let h = host.trimmingCharacters(in: .whitespaces)
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !h.isEmpty, let p = Int(port) else { return }
-        await store.refresh(baseURL: URL(string: "http://\(h):\(p)") ?? model.baseURL)
+        let api = APIClient(baseURL: URL(string: "http://\(h):\(p)") ?? model.baseURL, key: k)
+        await store.refresh(client: api)
         if store.status != nil {
             alert = AlertItem(title: "连接成功", message: "设备 \(h):\(p) 可访问。")
         } else {

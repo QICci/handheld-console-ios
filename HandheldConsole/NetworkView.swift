@@ -133,9 +133,8 @@ struct NetworkView: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "wifi")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        SignalBars(signal: net.signal)
+                            .frame(width: 20, alignment: .leading)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(net.ssid.isEmpty ? "(隐藏网络)" : net.ssid)
                                 .font(.subheadline.weight(.medium))
@@ -213,7 +212,7 @@ struct NetworkView: View {
     private func loadWifi() async {
         wifiError = nil
         do {
-            wifi = try await APIClient(baseURL: model.baseURL).wifiStatus()
+            wifi = try await model.client.wifiStatus()
         } catch {
             wifiError = error.localizedDescription
         }
@@ -225,7 +224,7 @@ struct NetworkView: View {
         scanError = nil
         defer { scanning = false }
         do {
-            networks = try await APIClient(baseURL: model.baseURL).wifiScan()
+            networks = try await model.client.wifiScan()
         } catch {
             scanError = error.localizedDescription
         }
@@ -238,7 +237,7 @@ struct NetworkView: View {
         connectNote = "正在连接 \(net.ssid)…"
         defer { connecting = false }
         do {
-            let api = APIClient(baseURL: model.baseURL)
+            let api = model.client
             let j = try await api.postJSON("/api/wifi/connect", body: ["ssid": net.ssid, "password": pw], timeout: 30)
             if !j.isOK {
                 connectNote = ""
@@ -255,7 +254,7 @@ struct NetworkView: View {
                 }
             }
             connectNote = ok ? "已连接 \(net.ssid)" : "已发起连接，请稍后点「刷新」查看状态"
-            await store.refresh(baseURL: model.baseURL)
+            await store.refresh(client: model.client)
         } catch {
             connectNote = ""
             alert = AlertItem(title: "连接失败", message: error.localizedDescription)
@@ -265,7 +264,7 @@ struct NetworkView: View {
     @MainActor
     private func disconnectWifi() async {
         do {
-            _ = try await APIClient(baseURL: model.baseURL).postJSON("/api/wifi/disconnect", timeout: 20)
+            _ = try await model.client.postJSON("/api/wifi/disconnect", timeout: 20)
             connectNote = "已发起断开"
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             await loadWifi()
@@ -277,7 +276,7 @@ struct NetworkView: View {
     @MainActor
     private func loadBT() async {
         do {
-            bt = try await APIClient(baseURL: model.baseURL).btStatus()
+            bt = try await model.client.btStatus()
         } catch {
             btNote = error.localizedDescription
         }
@@ -289,7 +288,7 @@ struct NetworkView: View {
         btNote = "正在扫描蓝牙设备（约 8 秒）…"
         defer { btScanning = false }
         do {
-            btDevices = try await APIClient(baseURL: model.baseURL).btScan()
+            btDevices = try await model.client.btScan()
             btNote = btDevices.isEmpty ? "未发现蓝牙设备" : "发现 \(btDevices.count) 个蓝牙设备"
         } catch {
             btNote = ""
@@ -301,7 +300,7 @@ struct NetworkView: View {
     private func btConnect(_ addr: String) async {
         btNote = "正在尝试连接 \(addr)…"
         do {
-            let j = try await APIClient(baseURL: model.baseURL).postJSON("/api/bt/connect", body: ["addr": addr], timeout: 30)
+            let j = try await model.client.postJSON("/api/bt/connect", body: ["addr": addr], timeout: 30)
             if j.isOK {
                 btNote = j.replyText.isEmpty ? "已发起连接" : j.replyText
             } else {
@@ -316,7 +315,7 @@ struct NetworkView: View {
     @MainActor
     private func btDisconnect(_ addr: String) async {
         do {
-            _ = try await APIClient(baseURL: model.baseURL).postJSON("/api/bt/disconnect", body: ["addr": addr], timeout: 20)
+            _ = try await model.client.postJSON("/api/bt/disconnect", body: ["addr": addr], timeout: 20)
             await loadBT()
         } catch {
             alert = AlertItem(title: "蓝牙断开失败", message: error.localizedDescription)

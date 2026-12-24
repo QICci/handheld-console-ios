@@ -112,7 +112,7 @@ struct TerminalView: View {
         running = true
         defer { running = false }
         do {
-            let api = APIClient(baseURL: model.baseURL)
+            let api = model.client
             let result = try await api.exec(cmd, timeout: Int(timeout))
             history.insert(TerminalEntry(command: cmd, output: result.out, ok: result.ok, rc: result.rc, date: Date()), at: 0)
             if history.count > 20 { history.removeLast(history.count - 20) }

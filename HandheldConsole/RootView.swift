@@ -21,9 +21,12 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var host: String = ""
     @State private var port: String = "8080"
+    @State private var key: String = ""
 
     private var canBind: Bool {
-        !host.trimmingCharacters(in: .whitespaces).isEmpty && Int(port) != nil
+        !host.trimmingCharacters(in: .whitespaces).isEmpty
+            && Int(port) != nil
+            && !key.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     var body: some View {
@@ -53,7 +56,7 @@ struct OnboardingView: View {
                         Text("在掌机上按 M 键打开菜单，用相机扫描左侧的二维码，即可自动打开本 App 并完成绑定。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                        Text("hhctl://bind?host=192.168.1.22&port=8080")
+                        Text("hhctl://bind?host=192.168.1.22&port=8080&key=XXXXXX")
                             .font(.system(.caption2, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
@@ -75,6 +78,14 @@ struct OnboardingView: View {
                                     .textFieldStyle(.roundedBorder)
                                     .keyboardType(.numberPad)
                             }
+                            HStack {
+                                Text("密钥").font(.subheadline).frame(width: 76, alignment: .leading)
+                                TextField("二维码下方的 6 位密钥", text: $key)
+                                    .textFieldStyle(.roundedBorder)
+                                    .textInputAutocapitalization(.characters)
+                                    .autocorrectionDisabled()
+                                    .font(.system(.body, design: .monospaced))
+                            }
                         }
                         ActionButton(title: "绑定设备", systemImage: "link") {
                             bind()
@@ -95,6 +106,7 @@ struct OnboardingView: View {
             .onAppear {
                 host = model.host
                 port = String(model.port)
+                key = model.pairKey
             }
         }
     }
@@ -102,8 +114,9 @@ struct OnboardingView: View {
     private func bind() {
         let h = host.trimmingCharacters(in: .whitespaces)
         let p = Int(port) ?? 8080
-        guard !h.isEmpty else { return }
-        model.bind(host: h, port: p)
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !h.isEmpty, !k.isEmpty else { return }
+        model.bind(host: h, port: p, key: k)
     }
 }
 
@@ -133,16 +146,16 @@ struct MainView: View {
                 .tag(4)
         }
         .task {
-            await store.refresh(baseURL: model.baseURL)
-            _ = try? await APIClient(baseURL: model.baseURL).postJSON("/api/client/bind", body: ["client": "iphone"], timeout: 6)
+            await store.refresh(client: model.client)
+            _ = try? await model.client.postJSON("/api/client/bind", body: ["client": "iphone"], timeout: 6)
         }
         .task {
             // 每 5 秒刷新一次状态，并给设备端发一次“iPhone 已绑定”心跳（设备端显示 已绑定：IPHONE）
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if Task.isCancelled { break }
-                await store.refresh(baseURL: model.baseURL)
-                _ = try? await APIClient(baseURL: model.baseURL).postJSON("/api/client/bind", body: ["client": "iphone"], timeout: 6)
+                await store.refresh(client: model.client)
+                _ = try? await model.client.postJSON("/api/client/bind", body: ["client": "iphone"], timeout: 6)
             }
         }
     }

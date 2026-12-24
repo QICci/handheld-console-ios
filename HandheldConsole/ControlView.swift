@@ -43,7 +43,7 @@ struct ControlView: View {
             .background(AppBackground())
             .navigationTitle("控制")
             .navigationBarTitleDisplayMode(.inline)
-            .refreshable { await store.refresh(baseURL: model.baseURL) }
+            .refreshable { await store.refresh(client: model.client) }
             .alert(item: $alert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("好")))
             }
@@ -140,7 +140,7 @@ struct ControlView: View {
         note = ""
         defer { sending = false }
         do {
-            let j = try await APIClient(baseURL: model.baseURL).postJSON("/api/type", body: ["text": payload], timeout: 220)
+            let j = try await model.client.postJSON("/api/type", body: ["text": payload], timeout: 220)
             if j.isOK {
                 note = "已发送 \(payload.count) 个字符"
             } else {
@@ -154,7 +154,7 @@ struct ControlView: View {
     @MainActor
     private func abort() async {
         do {
-            let j = try await APIClient(baseURL: model.baseURL).postJSON("/api/abort", timeout: 10)
+            let j = try await model.client.postJSON("/api/abort", timeout: 10)
             note = j.isOK ? "已发送中断请求" : (j.replyText.isEmpty ? "中断失败" : j.replyText)
         } catch {
             alert = AlertItem(title: "中断失败", message: error.localizedDescription)
@@ -167,7 +167,7 @@ struct ControlView: View {
         comboNote = ""
         defer { comboBusy = nil }
         do {
-            let j = try await APIClient(baseURL: model.baseURL).postJSON("/api/combo", body: ["keys": keys], timeout: 40)
+            let j = try await model.client.postJSON("/api/combo", body: ["keys": keys], timeout: 40)
             if j.isOK {
                 let title = combos.first(where: { $0.keys == keys })?.title ?? keys
                 comboNote = "已发送 \(title)"

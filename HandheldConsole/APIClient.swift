@@ -7,9 +7,11 @@ struct APIError: LocalizedError {
 
 struct APIClient {
     let baseURL: URL
+    let key: String
 
-    init(baseURL: URL) {
+    init(baseURL: URL, key: String = "") {
         self.baseURL = baseURL
+        self.key = key
     }
 
     private func makeURL(_ path: String, query: [URLQueryItem]) throws -> URL {
@@ -32,6 +34,7 @@ struct APIClient {
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        req.setValue(key, forHTTPHeaderField: "X-Pair-Key")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -52,6 +55,9 @@ struct APIClient {
                 if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let msg = obj["reply"] as? String, !msg.isEmpty {
                     throw APIError(message: msg)
+                }
+                if http.statusCode == 401 {
+                    throw APIError(message: "配对密钥错误：请重新扫描掌机菜单里的二维码")
                 }
                 throw APIError(message: "HTTP \(http.statusCode)")
             }
