@@ -82,8 +82,9 @@ private final class WifiLineRequest {
                 self?.handle(state: state)
             }
             c.start(queue: DispatchQueue.global(qos: .userInitiated))
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + max(1, timeout)) { [weak self] in
-                self?.finish(.failure(WifiError(message: "请求超时（\(Int(timeout)) 秒）", transport: true)))
+            let timeoutSeconds: TimeInterval = max(1, timeout)
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
+                self?.finish(.failure(WifiError(message: "请求超时（\(Int(timeoutSeconds)) 秒）", transport: true)))
             }
         }
     }
