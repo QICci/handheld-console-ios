@@ -1,0 +1,62 @@
+# 设备控制台 iOS 客户端（HandheldConsole）
+
+RG40XX-V 掌机「设备控制台」的原生 iOS 客户端，SwiftUI（iOS 17+），通过局域网 HTTP 接口（webd，默认 8080 端口）与掌机通信，用来替代原来的网页控制台。
+
+## 功能
+
+- **控制**：查看连接状态 / 协议 / 电池；掌机屏幕实时预览（`/api/screen.png`）；发送文字到掌机（USB 键盘键入，支持中断）；快捷组合键。
+- **终端**：远程执行命令（`/api/exec`），带超时设置与历史输出。
+- **网络**：WiFi 状态、扫描、连接（输入密码）、断开；蓝牙状态、扫描、尝试连接/断开。
+- **系统**：屏幕亮度、音量滑块；存储与分区列表；系统信息；重启 / 关机。
+- **设置**：设备地址、扫码绑定说明、解绑、关于。
+- **扫码绑定**：掌机 M 菜单里的二维码内容改为 `hhctl://bind?host=<ip>&port=8080`，用 iPhone 相机扫码即可打开本 App 并自动绑定（`CFBundleURLTypes` 注册了 `hhctl` scheme）。
+
+## 目录结构
+
+```
+project.yml                     XcodeGen 工程描述
+Supporting/Info.plist           应用信息（含 hhctl URL scheme、ATS 允许 HTTP）
+HandheldConsole/                SwiftUI 源码
+  HandheldConsoleApp.swift      @main 入口，onOpenURL 处理扫码绑定
+  AppModel.swift                AppModel（host/port/绑定状态）+ DeviceStore（状态轮询）
+  Models.swift                  设备接口数据模型与 JSON 宽松解析
+  APIClient.swift               HTTP 客户端（GET/POST/超时）
+  RootView.swift                Onboarding + 5 Tab 主界面
+  Components.swift              Card/按钮/ErrorBanner/屏幕预览等
+  ControlView.swift / TerminalView.swift / NetworkView.swift / SystemView.swift / SettingsView.swift
+  Assets.xcassets               App 图标、主题色
+tools/make_icon.py              用 Pillow 生成 1024 图标
+.github/workflows/build-ios.yml GitHub Actions：macOS 上生成工程并构建未签名 ipa
+```
+
+## 构建
+
+### GitHub Actions（推荐，无需 Mac）
+
+push 到 `main` 或在 Actions 页手动触发 **Build iOS IPA**，完成后在该次运行页下载 artifact `HandheldConsole-ipa`（`HandheldConsole.ipa`，未签名）。
+
+### 本地（需要 macOS + Xcode 16+）
+
+```bash
+brew install xcodegen
+xcodegen generate
+xcodebuild -project HandheldConsole.xcodeproj -scheme HandheldConsole -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/HandheldConsole.app Payload/
+zip -r HandheldConsole.ipa Payload
+```
+
+## 安装到 iPhone
+
+未签名 ipa 需自签：用 Sideloadly / AltStore / TrollStore 等工具以 Apple ID 重签后安装（免费开发者账号有效期 7 天）。应用不需要企业证书。
+
+## 使用
+
+1. 掌机联网（与 iPhone 同一局域网）。
+2. 掌机上按 M 键打开菜单，用相机扫描左侧二维码 → 打开「设备控制台」→ 自动绑定进入主界面。
+3. 也可以首次打开 App 时手动输入设备地址与端口。
+
+## 与网页版的关系
+
+设备端 `webui.html` 与 `/` 路由保留未动（历史兼容，可继续用浏览器访问），但 iPhone 上推荐使用本 App。

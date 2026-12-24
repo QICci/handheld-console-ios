@@ -1,0 +1,147 @@
+import SwiftUI
+
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            if model.bound {
+                MainView()
+            } else {
+                OnboardingView()
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.bound)
+    }
+}
+
+// MARK: - 首次绑定
+
+struct OnboardingView: View {
+    @Environment(AppModel.self) private var model
+    @State private var host: String = ""
+    @State private var port: String = "8080"
+
+    private var canBind: Bool {
+        !host.trimmingCharacters(in: .whitespaces).isEmpty && Int(port) != nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 22) {
+                    VStack(spacing: 10) {
+                        Image(systemName: "gamecontroller.fill")
+                            .font(.system(size: 46, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 92, height: 92)
+                            .background(
+                                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                    .fill(LinearGradient(colors: [Color(red: 0.16, green: 0.52, blue: 0.95),
+                                                                   Color(red: 0.22, green: 0.78, blue: 0.72)],
+                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                            )
+                        Text("设备控制台")
+                            .font(.largeTitle.bold())
+                        Text("在手机上远程控制 RG40XX-V 掌机")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 36)
+
+                    Card(title: "扫码绑定", systemImage: "qrcode.viewfinder") {
+                        Text("在掌机上按 M 键打开菜单，用相机扫描左侧的二维码，即可自动打开本 App 并完成绑定。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Text("hhctl://bind?host=192.168.1.22&port=8080")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+
+                    Card(title: "手动填写", systemImage: "keyboard") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("设备地址").font(.subheadline).frame(width: 76, alignment: .leading)
+                                TextField("192.168.1.22", text: $host)
+                                    .textFieldStyle(.roundedBorder)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .keyboardType(.numbersAndPunctuation)
+                            }
+                            HStack {
+                                Text("端口").font(.subheadline).frame(width: 76, alignment: .leading)
+                                TextField("8080", text: $port)
+                                    .textFieldStyle(.roundedBorder)
+                                    .keyboardType(.numberPad)
+                            }
+                        }
+                        ActionButton(title: "绑定设备", systemImage: "link") {
+                            bind()
+                        }
+                        .disabled(!canBind)
+                        .opacity(canBind ? 1 : 0.5)
+                    }
+
+                    Text("掌机需已联网，并与手机处于同一局域网。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                host = model.host
+                port = String(model.port)
+            }
+        }
+    }
+
+    private func bind() {
+        let h = host.trimmingCharacters(in: .whitespaces)
+        let p = Int(port) ?? 8080
+        guard !h.isEmpty else { return }
+        model.bind(host: h, port: p)
+    }
+}
+
+// MARK: - 主界面
+
+struct MainView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(DeviceStore.self) private var store
+    @State private var tab = 0
+
+    var body: some View {
+        TabView(selection: $tab) {
+            ControlView()
+                .tabItem { Label("控制", systemImage: "gamecontroller") }
+                .tag(0)
+            TerminalView()
+                .tabItem { Label("终端", systemImage: "terminal") }
+                .tag(1)
+            NetworkView()
+                .tabItem { Label("网络", systemImage: "wifi") }
+                .tag(2)
+            SystemView()
+                .tabItem { Label("系统", systemImage: "cpu") }
+                .tag(3)
+            SettingsView()
+                .tabItem { Label("设置", systemImage: "gearshape") }
+                .tag(4)
+        }
+        .task {
+            await store.refresh(baseURL: model.baseURL)
+        }
+        .task {
+            // 每 5 秒刷新一次状态
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if Task.isCancelled { break }
+                await store.refresh(baseURL: model.baseURL)
+            }
+        }
+    }
+}

@@ -1,0 +1,107 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(DeviceStore.self) private var store
+    @State private var host = ""
+    @State private var port = ""
+    @State private var alert: AlertItem?
+    @State private var testing = false
+
+    private var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "\(v) (\(b))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    Card(title: "设备连接", systemImage: "link") {
+                        HStack {
+                            Text("设备地址").font(.subheadline).frame(width: 76, alignment: .leading)
+                            TextField("192.168.1.22", text: $host)
+                                .textFieldStyle(.roundedBorder)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.numbersAndPunctuation)
+                        }
+                        HStack {
+                            Text("端口").font(.subheadline).frame(width: 76, alignment: .leading)
+                            TextField("8080", text: $port)
+                                .textFieldStyle(.roundedBorder)
+                                .keyboardType(.numberPad)
+                        }
+                        HStack(spacing: 8) {
+                            ActionButton(title: "保存并重连", systemImage: "checkmark") { apply() }
+                            GhostButton(title: testing ? "测试中…" : "测试连接", systemImage: "antenna.radiowaves.left.and.right", disabled: testing) {
+                                Task { await test() }
+                            }
+                        }
+                        GhostButton(title: "解除绑定", systemImage: "link.badge.plus", tint: .red) {
+                            model.unbind()
+                        }
+                        Text("也可以再次扫描掌机菜单里的二维码重新绑定。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Card(title: "关于", systemImage: "info.circle") {
+                        KeyValueRow(key: "应用", value: "设备控制台")
+                        KeyValueRow(key: "版本", value: version)
+                        KeyValueRow(key: "平台", value: "iOS 17+ · SwiftUI")
+                        KeyValueRow(key: "当前设备", value: "\(model.host):\(model.port)")
+                        Text("本 App 通过局域网 HTTP 接口连接掌机上的控制服务（webd，默认端口 8080）。构建产物为未签名 ipa，可使用 Sideloadly / AltStore 自签安装。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Card(title: "扫码绑定说明", systemImage: "qrcode.viewfinder") {
+                        Text("在掌机上按 M 键打开菜单，用相机扫描左侧二维码：\n1. 二维码内容是 hhctl://bind?host=<设备IP>&port=8080\n2. 系统会打开本 App 并自动绑定\n3. 绑定后进入主界面，可随时在「设置」里解绑或改地址")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                host = model.host
+                port = String(model.port)
+            }
+            .alert(item: $alert) { item in
+                Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("好")))
+            }
+        }
+    }
+
+    private func apply() {
+        let h = host.trimmingCharacters(in: .whitespaces)
+        guard !h.isEmpty, let p = Int(port), p > 0, p < 65536 else {
+            alert = AlertItem(title: "地址无效", message: "请检查设备地址和端口。")
+            return
+        }
+        model.bind(host: h, port: p)
+        alert = AlertItem(title: "已保存", message: "已绑定 \(h):\(p)")
+    }
+
+    @MainActor
+    private func test() async {
+        testing = true
+        defer { testing = false }
+        let h = host.trimmingCharacters(in: .whitespaces)
+        guard !h.isEmpty, let p = Int(port) else { return }
+        await store.refresh(baseURL: URL(string: "http://\(h):\(p)") ?? model.baseURL)
+        if store.status != nil {
+            alert = AlertItem(title: "连接成功", message: "设备 \(h):\(p) 可访问。")
+        } else {
+            alert = AlertItem(title: "连接失败", message: store.error ?? "无法访问设备")
+        }
+    }
+}
