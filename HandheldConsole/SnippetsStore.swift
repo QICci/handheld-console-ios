@@ -118,7 +118,7 @@ final class SnippetsStore {
     @ObservationIgnored private var activeJobId: String?
 
     private func client(_ model: AppModel) -> WifiClient {
-        WifiClient(host: model.host, port: model.wifidPort, key: model.pairKey)
+        model.wifiClient()
     }
 
     private func userMessage(_ j: [String: Any], fallback: String) -> String {

@@ -190,7 +190,7 @@ final class SessionStore {
     }
 
     private func makeClient(_ model: AppModel) -> WifiClient {
-        WifiClient(host: model.host, port: model.wifidPort, key: model.pairKey)
+        model.wifiClient()
     }
 
     // MARK: 派生状态
@@ -374,7 +374,7 @@ final class SessionStore {
         do {
             let j = try await makeClient(model).call("type", fields, timeout: 220)
             try checkInputReply(j, model: model)
-        } catch let e as WifiError where e.transport {
+        } catch let e as WifiError where e.transport && e.beforeSend && !e.pinMismatch {
             try await httpInput("/api/type", fields: fields, model: model, timeout: 220)
         }
     }
@@ -386,7 +386,7 @@ final class SessionStore {
         do {
             let j = try await makeClient(model).call("combo", fields, timeout: 40)
             try checkInputReply(j, model: model)
-        } catch let e as WifiError where e.transport {
+        } catch let e as WifiError where e.transport && e.beforeSend && !e.pinMismatch {
             try await httpInput("/api/combo", fields: fields, model: model, timeout: 40)
         }
     }
@@ -399,7 +399,7 @@ final class SessionStore {
             if j.isOK { return "已发送中断请求" }
             let r = cleanReplyText(j.replyText)
             return r.isEmpty ? "中断失败" : r
-        } catch let e as WifiError where e.transport {
+        } catch let e as WifiError where e.transport && !e.pinMismatch {
             do {
                 let j = try await model.client.postJSON("/api/abort", timeout: 10)
                 if j.isOK { return "已发送中断请求" }

@@ -131,7 +131,7 @@ struct MainView: View {
 
     /// 心跳循环的启动键：设备/密钥变化、或前后台切换都会重启它
     private var heartbeatKey: String {
-        "\(model.host)|\(model.wifidPort)|\(model.pairKey)|\(scenePhase == .active ? 1 : 0)"
+        "\(model.host)|\(model.wifidPort)|\(model.pairKey)|\(model.tlsReady ? 1 : 0)|\(scenePhase == .active ? 1 : 0)"
     }
 
     var body: some View {
@@ -172,6 +172,10 @@ struct MainView: View {
                 return
             }
             await session.runLoop(model: model)
+        }
+        // v3 TLS 发现：进入主界面或设备/绑定变化时，用明文探测一次设备 TLS 能力并固定证书指纹（TOFU）
+        .task(id: "\(model.host)|\(model.port)|\(model.wifidPort)|\(model.pairKey)|\(model.bound ? 1 : 0)") {
+            await model.probeTLS()
         }
     }
 }

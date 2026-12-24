@@ -1,6 +1,6 @@
 # 设备控制台 iOS 客户端（HandheldConsole）
 
-RG40XX-V 掌机「设备控制台」的原生 iOS 客户端，SwiftUI（iOS 17+）。v1.2 的功能走局域网 HTTP 接口（webd，默认 8080 端口）；v2 新增的会话/片段库/HID 走 wifid 的 TCP 行 JSON 接口（默认 8765 端口）。用来替代原来的网页控制台。
+RG40XX-V 掌机「设备控制台」的原生 iOS 客户端，SwiftUI（iOS 17+）。v1.2 的功能走局域网 HTTP 接口（webd，默认 8080 端口）；v2 新增的会话/片段库/HID 走 wifid 的 TCP 行 JSON 接口（默认 8765 端口）；v2.1 新增可选 TLS（自签证书指纹固定，失败回退明文）。用来替代原来的网页控制台。
 
 ## 功能
 
@@ -8,7 +8,7 @@ RG40XX-V 掌机「设备控制台」的原生 iOS 客户端，SwiftUI（iOS 17+�
 - **终端**：远程执行命令（`/api/exec`），带超时设置与历史输出。
 - **网络**：WiFi 状态、扫描、连接（输入密码）、断开；蓝牙状态、扫描、尝试连接/断开。
 - **系统**：屏幕亮度、音量滑块（每秒与设备双向同步：掌机按键/菜单调整后 App 自动跟上）；存储与分区列表；系统信息；重启 / 关机。
-- **设置**：设备地址、扫码绑定说明、解绑、关于。
+- **设置**：设备地址、扫码绑定说明、解绑、关于、传输加密（TLS）状态与证书指纹。
 - **扫码绑定**：掌机 M 菜单二维码内容为 `hhctl://bind?host=<ip>&port=8080&key=<6位密钥>`，用 iPhone 相机扫码即可打开本 App 并自动带上地址、端口和配对密钥（`CFBundleURLTypes` 注册了 `hhctl` scheme）。
 - **配对密钥**：设备端（webd 8080 / wifid 8765）除 ping 外所有接口都要求配对密钥（`X-Pair-Key` 头 / `key` 参数 / wifid JSON 的 `key` 字段），密钥在掌机二维码下方显示。手动绑定需填写密钥；设置页可查看当前密钥与重新绑定。
 - **绑定状态**：掌机二维码下方显示「设备端服务已就绪/未就绪」，再接「设备暂未绑定 / 设备已绑定，客户端未在线 / 设备已绑定，客户端在线」；只有带密钥的客户端绑定/心跳（App 每 5 秒向 `/api/client/bind` 心跳，PC 客户端发 wifid `bind` 命令）才算在线，SSH 等远程操作不算。
@@ -23,6 +23,11 @@ RG40XX-V 掌机「设备控制台」的原生 iOS 客户端，SwiftUI（iOS 17+�
 - **v2 特殊键面板**（combo 命令）：F1–F12、方向键、Home/End/PgUp/PgDn/Del/Ins、Enter/Tab/Esc/Backspace/Space/PrtSc，可先点选 Ctrl/Alt/Shift/Win 修饰键；每个键通过 combo 发送，发送中禁用并显示「…」。
 - **v2 键盘布局**：控制页可选 US / UK / DE，`type` 与 `snippet_send` 均携带 `layout`。
 - **v2 兼容降级**：旧固件对 `session` / `snippets` / `hid` 返回未知命令（ERR 未知命令）时不崩溃、不影响 v1.2 功能，界面显示「设备端需升级」；wifid 连不上时判定为观察者/不锁定本地输入，文字与组合键仍会回退 webd HTTP 发送。
+- **v2.1 可选 TLS**（`TLSSecurity.swift` + `APIClient` / `WifiClient`）：
+  - 设备端 `wifid` 的 `tls` 命令返回 `{ok:true,reply:"TLS",wifid_port:8766,web_port:8443,fp:"<sha256 hex>"}`，或 `/api/status` 带 `tls:{enabled:true,wifid_port:8766,web_port:8443,fp:"<hex>"}`；`fp` 是设备自签证书 DER 的 SHA-256（小写 hex）。字段缺失/未知按“无 TLS”处理，完全兼容旧固件。
+  - 进入主界面（或设备/绑定变化）时用明文探测一次设备 TLS 信息：首次发现即固定指纹并启用加密（TOFU）；之后发现指纹不一致只提示「发现新指纹，待确认」，不会静默覆盖，也不影响当前连接；用户可在设置里「信任新指纹」或「清除固定指纹」。
+  - 已固定且启用时：HTTP 客户端优先 `https://host:8443`，wifid 行 JSON 优先 TLS `host:8766`。自签证书不走系统根证书信任：URLSession delegate / Network.framework 的 TLS verify block 取出服务器叶证书，用 SHA-256(证书 DER) 与固定指纹逐一比对，一致才放行；HTTP 网络失败回退一次明文 8080，wifid 仅在请求正文尚未发出时（TLS 端口未监听 / 握手失败 / 连接超时）回退明文 8765；**指纹不匹配则拒绝连接且不回退明文**。
+  - 设置页「传输加密（TLS）」卡片显示状态、已固定指纹（分组展示、可选中复制）、TLS 端口；提供「重新检测 TLS」「信任新指纹…」「清除固定指纹」。
 
 ## 目录结构
 
@@ -34,6 +39,7 @@ HandheldConsole/                SwiftUI 源码
   AppModel.swift                AppModel（host/port/绑定状态）+ DeviceStore（状态轮询）
   Models.swift                  设备接口数据模型与 JSON 宽松解析
   APIClient.swift               HTTP 客户端（GET/POST/超时）
+  TLSSecurity.swift             TLS 证书指纹（DER SHA-256）计算/固定校验、URLSession delegate、TLS 通告解析
   RootView.swift                Onboarding + 5 Tab 主界面
   Components.swift              Card/按钮/ErrorBanner/屏幕预览等
   ControlView.swift / TerminalView.swift / NetworkView.swift / SystemView.swift / SettingsView.swift
@@ -77,9 +83,11 @@ zip -r HandheldConsole.ipa Payload
 2. 掌机上按 M 键打开菜单，用相机扫描左侧二维码 → 打开「设备控制台」→ 自动绑定进入主界面。
 3. 也可以首次打开 App 时手动输入设备地址、端口与二维码下方的 6 位密钥。
 4. v2 功能使用 wifid 的 TCP 行 JSON 端口（默认 8765）。设置页可修改「wifid 端口」；扫码深链也支持可选的 `&wifid=<端口>` 参数覆盖。若掌机固件较旧：控制页顶部只显示 v1.2 的原有功能，v2 卡片/页面会提示「设备端需升级」。
+5. 若掌机固件支持 TLS：首次进入主界面会自动固定设备证书指纹并优先加密（设置页「传输加密（TLS）」可查看/重新检测/清除）。若设备重新生成了证书，App 会提示「发现新指纹，待确认」，核对指纹后点「信任新指纹…」才会更新；指纹不匹配时拒绝连接，不会明文回退。
 
 ## 更新记录
 
+- **v2.1**（2026-12-25）：可选 TLS（设备端 `tls` 命令 / `/api/status` 的 `tls` 对象）：自签证书 DER SHA-256 指纹固定（TOFU，按 host 记忆）、wifid TCP TLS（Network.framework + Security verify block + CryptoKit 二次比对）与 webd HTTPS（URLSession delegate）优先加密、网络失败回退明文、指纹不匹配拒绝且不回退、新指纹候选待确认、设置页「传输加密（TLS）」卡片。保留 v2.0 全部功能。
 - **v2.0**（2026-12-25）：会话与控制权（心跳/申请/接管/释放/策略/暂停/恢复/紧急停止）；片段库（增删改查、延时、预览、进度与中断、模板变量、敏感模式）；虚拟触控板（相对鼠标、按键保持、滚轮、拖拽、纯键盘模式禁用）；特殊键面板；US/UK/DE 键盘布局；旧固件优雅降级。保留全部 v1.2 功能与液态玻璃样式。
 - **v1.2**（2026-12-25）：配对密钥鉴权（扫码深链带 key、请求带 `X-Pair-Key`）；绑定状态细分（服务就绪 / 未绑定 / 已绑定但客户端未在线 / 已绑定且客户端在线）；WiFi 列表按信号强度显示格数；自动刷新时按钮固定为「自动刷新中…」。
 - **v1.1**（2026-12-24）：液态玻璃（iOS 26）；亮度/音量双向同步；自动刷新开关记忆 + 0.5/1/2 秒间隔；终端超时记忆；组合键发送反馈；绑定心跳与设备端「已绑定：IPHONE / PC」。
