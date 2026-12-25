@@ -63,7 +63,7 @@ struct SettingsView: View {
                             Text("设备证书指纹（SHA-256）")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            Text(TLSPinning.pinnedFingerprint)
+                            Text(TLSAuth.pinnedFingerprint)
                                 .font(.system(.caption2, design: .monospaced))
                                 .foregroundStyle(.primary)
                                 .textSelection(.enabled)

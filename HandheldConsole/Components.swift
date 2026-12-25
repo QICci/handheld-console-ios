@@ -126,12 +126,15 @@ struct GhostButton: View {
     var systemImage: String? = nil
     var tint: Color = .accentColor
     var disabled: Bool = false
+    var progress: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let systemImage {
+                if progress {
+                    ProgressView().controlSize(.mini)
+                } else if let systemImage {
                     Image(systemName: systemImage)
                 }
                 Text(title).lineLimit(1)
