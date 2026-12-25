@@ -64,19 +64,79 @@ final class AppModel {
 @Observable
 final class DeviceStore {
     var status: DeviceStatus?
+    /// 掌机服务开关状态（来自 /api/status 的 services 或 POST /api/services 的返回值）。
+    /// nil 表示尚未成功读取到 services（例如旧固件不支持），对应开关禁用。
+    var services: ServiceFlags?
+    /// 正在请求中的服务 key（原始 key，如 "wifi"）；非空时对应开关显示转圈并禁用，避免并发覆盖。
+    var pendingServices: Set<String> = []
     var error: String?
     var loading = false
+    /// 服务状态版本：POST 成功返回的 services 优先于更早发出、更晚返回的轮询结果。
+    @ObservationIgnored private var serviceRevision = 0
 
     @MainActor
     func refresh(client: APIClient) async {
         loading = true
         defer { loading = false }
+        let revisionAtStart = serviceRevision
         do {
             let j = try await client.getJSON("/api/status", timeout: 12)
-            status = DeviceStatus(j)
-            error = nil
+            let fresh = DeviceStatus(j)
+            // 若请求在途时有 POST /api/services 成功或测试连接更新，丢弃本次旧快照，避免开关回跳。
+            if revisionAtStart == serviceRevision {
+                status = fresh
+                services = fresh.hasServices ? fresh.services : nil
+                serviceRevision += 1
+                error = nil
+            }
         } catch {
-            self.error = error.localizedDescription
+            // 较新的服务状态已成功更新时，更早发出的失败结果不再覆盖错误提示。
+            if revisionAtStart == serviceRevision {
+                self.error = error.localizedDescription
+            }
         }
     }
+
+    /// 用一次成功的 /api/status（例如设置页「测试连接」）更新状态与 services。
+    @MainActor
+    func ingest(_ status: DeviceStatus) {
+        self.status = status
+        services = status.hasServices ? status.services : nil
+        serviceRevision += 1
+        error = nil
+    }
+
+    /// 调用 POST /api/services 并维护本地状态。始终在返回前移除 pending（超时/失败都不会卡住开关）。
+    /// 返回值：成功时 reply + 是否已用响应中的 services 更新（applied=false 表示响应缺 services，调用方应 refresh）；
+    /// 失败时 message 已包含设备 reply 或网络/超时/TLS 错误原因。
+    @MainActor
+    func setService(_ key: ServiceKey, on: Bool, client: APIClient) async -> ServiceUpdateOutcome {
+        let raw = key.rawValue
+        pendingServices.insert(raw)
+        defer { pendingServices.remove(raw) }
+        do {
+            let j = try await client.setService(key: raw, on: on)
+            var applied = false
+            if let svc = jDict(j["services"]) {
+                services = ServiceFlags(svc)
+                serviceRevision += 1
+                applied = true
+            }
+            if j.isOK {
+                return .success(reply: j.replyText, applied: applied)
+            }
+            let reply = j.replyText
+            return .failure(message: reply.isEmpty ? "设备拒绝了操作（未返回原因）" : reply)
+        } catch let e as APIError {
+            return .failure(message: e.message)
+        } catch {
+            return .failure(message: error.localizedDescription)
+        }
+    }
+}
+
+/// POST /api/services 的本地处理结果。
+enum ServiceUpdateOutcome {
+    case success(reply: String, applied: Bool)
+    case failure(message: String)
 }

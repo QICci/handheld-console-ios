@@ -54,6 +54,7 @@ struct ServiceFlags: Equatable {
     var adb: Bool
     var ssh: Bool
     var snd: Bool
+    var vib: Bool
 
     init(_ d: [String: Any]?) {
         let x = d ?? [:]
@@ -62,6 +63,8 @@ struct ServiceFlags: Equatable {
         adb = jBool(x["adb"]) ?? false
         ssh = jBool(x["ssh"]) ?? false
         snd = jBool(x["snd"]) ?? false
+        // v1.3.1：vib 由设备端新增；旧响应缺失该字段时按开启处理（不影响其它字段的宽松解析）
+        vib = jBool(x["vib"]) ?? true
     }
 
     func value(for key: String) -> Bool {
@@ -71,6 +74,7 @@ struct ServiceFlags: Equatable {
         case "adb": return adb
         case "ssh": return ssh
         case "snd": return snd
+        case "vib": return vib
         default: return false
         }
     }
@@ -186,6 +190,8 @@ struct DeviceStatus {
     let wifiSSID: String
     let wifiUp: Bool
     let services: ServiceFlags
+    /// /api/status 是否真的带有 services 对象；旧固件缺少该字段时服务开关保持不可用。
+    let hasServices: Bool
     let btHW: Bool
     let sys: SysInfo?
 
@@ -203,7 +209,9 @@ struct DeviceStatus {
         let sysDict = jDict(d["sys"]) ?? [:]
         sys = SysInfo(sysDict)
         wifiSSID = jStr(jDict(sysDict["wifi"])?["ssid"])
-        services = ServiceFlags(jDict(d["services"]))
+        let svc = jDict(d["services"])
+        services = ServiceFlags(svc)
+        hasServices = svc != nil
         btHW = jBool(d["bt_hw"]) ?? false
     }
 }

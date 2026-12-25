@@ -18,6 +18,8 @@ struct NetworkView: View {
     @State private var btScanning = false
     @State private var btNote = ""
     @State private var alert: AlertItem?
+    @State private var serviceToast: ServiceToast?
+    @State private var pendingConfirmation: ServiceConfirmation?
 
     var body: some View {
         NavigationStack {
@@ -75,13 +77,55 @@ struct NetworkView: View {
                 }
                 .presentationDetents([.medium])
             }
+            .confirmationDialog(
+                pendingConfirmation?.title ?? "确认操作",
+                isPresented: Binding(
+                    get: { pendingConfirmation != nil },
+                    set: { shown in if !shown { pendingConfirmation = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingConfirmation
+            ) { item in
+                if item.on {
+                    Button(item.confirmTitle) {
+                        pendingConfirmation = nil
+                        Task { await performToggle(item) }
+                    }
+                } else {
+                    Button(item.confirmTitle, role: .destructive) {
+                        pendingConfirmation = nil
+                        Task { await performToggle(item) }
+                    }
+                }
+                Button("取消", role: .cancel) {
+                    pendingConfirmation = nil
+                }
+            } message: { item in
+                Text(item.message)
+            }
+            .overlay(alignment: .bottom) {
+                if let serviceToast {
+                    ServiceToastBanner(toast: serviceToast)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .task(id: serviceToast?.id) {
+                guard serviceToast != nil else { return }
+                try? await Task.sleep(nanoseconds: 3_200_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    serviceToast = nil
+                }
+            }
         }
     }
 
     // MARK: - WiFi 状态
 
     private var wifiCard: some View {
-        Card(title: "掌机 WiFi", systemImage: "wifi") {
+        Card(title: "掌机 WiFi", systemImage: "wifi", headerAccessory: wifiServiceAccessory) {
             if let w = wifi {
                 HStack(spacing: 6) {
                     Circle().fill(w.connected ? Color.green : Color.gray).frame(width: 9, height: 9)
@@ -160,7 +204,7 @@ struct NetworkView: View {
     // MARK: - 蓝牙
 
     private var btCard: some View {
-        Card(title: "蓝牙", systemImage: "dot.radiowaves.left.and.right") {
+        Card(title: "蓝牙", systemImage: "dot.radiowaves.left.and.right", headerAccessory: btServiceAccessory) {
             if let b = bt {
                 HStack(spacing: 6) {
                     Circle().fill(b.up ? Color.green : Color.gray).frame(width: 9, height: 9)
@@ -203,6 +247,65 @@ struct NetworkView: View {
             } else {
                 SpinnerRow(text: "正在读取蓝牙状态…")
             }
+        }
+    }
+
+    // MARK: - 服务开关（v1.3.1）
+
+    private var wifiServiceAccessory: AnyView {
+        let raw = ServiceKey.wifi.rawValue
+        let flags = store.services
+        let pending = store.pendingServices
+        return AnyView(
+            ServiceHeaderToggle(
+                title: "WiFi",
+                isOn: flags?.value(for: raw) ?? false,
+                isEnabled: flags != nil && pending.isEmpty,
+                isPending: pending.contains(raw)
+            ) { newValue in
+                pendingConfirmation = ServiceConfirmation(key: .wifi, on: newValue)
+            }
+        )
+    }
+
+    private var btServiceAccessory: AnyView {
+        let raw = ServiceKey.bt.rawValue
+        let flags = store.services
+        let pending = store.pendingServices
+        let hasHardware = store.status?.btHW ?? false
+        return AnyView(
+            ServiceHeaderToggle(
+                title: "蓝牙",
+                isOn: flags?.value(for: raw) ?? false,
+                isEnabled: flags != nil && hasHardware && pending.isEmpty,
+                isPending: pending.contains(raw)
+            ) { newValue in
+                pendingConfirmation = ServiceConfirmation(key: .bt, on: newValue)
+            }
+        )
+    }
+
+    @MainActor
+    private func showServiceToast(_ message: String, error: Bool = false) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            serviceToast = ServiceToast(message: message, isError: error)
+        }
+    }
+
+    /// 确认后调用 POST /api/services：成功只用返回的 services 更新本地；失败 toast reply/错误并重新拉 /api/status。
+    @MainActor
+    private func performToggle(_ item: ServiceConfirmation) async {
+        let outcome = await store.setService(item.key, on: item.on, client: model.client)
+        switch outcome {
+        case .success(let reply, let applied):
+            let fallback = "\(item.key.title)已\(item.on ? "开启" : "关闭")"
+            showServiceToast(reply.isEmpty ? fallback : "\(item.key.title)：\(reply)")
+            if !applied {
+                await store.refresh(client: model.client)
+            }
+        case .failure(let message):
+            showServiceToast("\(item.key.title)\(item.on ? "开启" : "关闭")失败：\(message)", error: true)
+            await store.refresh(client: model.client)
         }
     }
 

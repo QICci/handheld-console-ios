@@ -65,11 +65,17 @@ struct GlassButtonStyleModifier: ViewModifier {
 struct Card<Content: View>: View {
     var title: String? = nil
     var systemImage: String? = nil
+    /// 标题行右侧的附加控件（例如网络页 WiFi / 蓝牙分区标题行里的服务开关）。
+    var headerAccessory: AnyView? = nil
     @ViewBuilder var content: () -> Content
 
-    init(title: String? = nil, systemImage: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(title: String? = nil,
+         systemImage: String? = nil,
+         headerAccessory: AnyView? = nil,
+         @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.systemImage = systemImage
+        self.headerAccessory = headerAccessory
         self.content = content
     }
 
@@ -82,6 +88,10 @@ struct Card<Content: View>: View {
                         .foregroundStyle(.secondary)
                     Text(title)
                         .font(.headline)
+                    if let headerAccessory {
+                        Spacer(minLength: 8)
+                        headerAccessory
+                    }
                 }
             }
             content()

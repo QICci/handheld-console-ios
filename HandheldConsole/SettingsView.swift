@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var key = ""
     @State private var alert: AlertItem?
     @State private var testing = false
+    @State private var serviceToast: ServiceToast?
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -54,6 +55,28 @@ struct SettingsView: View {
                         Text("也可以再次扫描掌机菜单里的二维码重新绑定。v1.3 起只通过 HTTPS 8443 连接；二维码或旧设置里的 8080 端口会被忽略，不会使用 HTTP 明文。")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                    }
+
+                    Card(title: "掌机设置", systemImage: "slider.horizontal.3") {
+                        if store.services != nil {
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(ServiceKey.settingsKeys.indices), id: \.self) { idx in
+                                    if idx > 0 { Divider() }
+                                    serviceRow(ServiceKey.settingsKeys[idx])
+                                }
+                            }
+                        } else if store.loading {
+                            SpinnerRow(text: "正在读取掌机服务状态…")
+                        } else {
+                            ErrorBanner(message: servicesUnavailableText)
+                            GhostButton(title: "重试读取状态", systemImage: "arrow.clockwise") {
+                                Task { await store.refresh(client: model.client) }
+                            }
+                        }
+                        Text("开关会立即写入掌机服务配置（services.conf）并生效。关闭 WiFi 或蓝牙会断开当前连接，请在「网络」页对应分区操作。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Card(title: "安全连接（TLS 固定指纹）", systemImage: "lock.shield") {
@@ -107,6 +130,66 @@ struct SettingsView: View {
             .alert(item: $alert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("好")))
             }
+            .overlay(alignment: .bottom) {
+                if let serviceToast {
+                    ServiceToastBanner(toast: serviceToast)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .task(id: serviceToast?.id) {
+                guard serviceToast != nil else { return }
+                try? await Task.sleep(nanoseconds: 3_200_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    serviceToast = nil
+                }
+            }
+        }
+    }
+
+    // MARK: - 掌机服务开关（v1.3.1）
+
+    private var servicesUnavailableText: String {
+        if let e = store.error, !e.isEmpty { return e }
+        return "未读取到掌机服务状态，请确认设备在线且固件支持服务开关（v1.3.1）。"
+    }
+
+    @ViewBuilder
+    private func serviceRow(_ key: ServiceKey) -> some View {
+        if let flags = store.services {
+            ServiceSettingRow(
+                key: key,
+                isOn: flags.value(for: key.rawValue),
+                isEnabled: store.pendingServices.isEmpty,
+                isPending: store.pendingServices.contains(key.rawValue)
+            ) { newValue in
+                Task { await toggleService(key, on: newValue) }
+            }
+        }
+    }
+
+    @MainActor
+    private func showServiceToast(_ message: String, error: Bool = false) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            serviceToast = ServiceToast(message: message, isError: error)
+        }
+    }
+
+    @MainActor
+    private func toggleService(_ key: ServiceKey, on: Bool) async {
+        let outcome = await store.setService(key, on: on, client: model.client)
+        switch outcome {
+        case .success(let reply, let applied):
+            let text = reply.isEmpty ? "\(key.title)已\(on ? "开启" : "关闭")" : "\(key.title)：\(reply)"
+            showServiceToast(text)
+            if !applied {
+                await store.refresh(client: model.client)
+            }
+        case .failure(let message):
+            showServiceToast("\(key.title)\(on ? "开启" : "关闭")失败：\(message)", error: true)
+            await store.refresh(client: model.client)
         }
     }
 
@@ -142,8 +225,7 @@ struct SettingsView: View {
         let api = APIClient(host: h, key: k)
         do {
             let j = try await api.getJSON("/api/status", timeout: 12)
-            store.status = DeviceStatus(j)
-            store.error = nil
+            store.ingest(DeviceStatus(j))
             alert = AlertItem(title: "连接成功", message: "已通过 HTTPS 8443 连接 \(TLSAuth.normalizedHost(h))，设备证书指纹校验通过。")
         } catch let e as APIError {
             alert = AlertItem(title: e.title, message: e.message)

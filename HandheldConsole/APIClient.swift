@@ -249,4 +249,12 @@ struct APIClient {
         }
         return jDicts(j["devices"]).map { BtDevice($0) }
     }
+
+    // MARK: - 掌机服务开关（v1.3.1）
+
+    /// POST /api/services，body `{"key": <ServiceKey.rawValue>, "on": Bool}`；仍走 HTTPS 8443 + 固定证书指纹。
+    /// 返回设备原始 JSON（含 ok / reply / services）；业务失败由调用方按 ok 处理并 toast reply。
+    func setService(key: String, on: Bool) async throws -> [String: Any] {
+        try await postJSON("/api/services", body: ["key": key, "on": on], timeout: 12)
+    }
 }
