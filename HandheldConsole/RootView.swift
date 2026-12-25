@@ -20,12 +20,10 @@ struct RootView: View {
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var host: String = ""
-    @State private var port: String = "8080"
     @State private var key: String = ""
 
     private var canBind: Bool {
-        !host.trimmingCharacters(in: .whitespaces).isEmpty
-            && Int(port) != nil
+        TLSAuth.isValidHost(host)
             && !key.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
@@ -60,6 +58,9 @@ struct OnboardingView: View {
                             .font(.system(.caption2, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
+                        Text("旧二维码里的 port 字段会被忽略，v1.3 固定使用 HTTPS 8443 并校验设备证书指纹。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
 
                     Card(title: "手动填写", systemImage: "keyboard") {
@@ -74,9 +75,10 @@ struct OnboardingView: View {
                             }
                             HStack {
                                 Text("端口").font(.subheadline).frame(width: 76, alignment: .leading)
-                                TextField("8080", text: $port)
-                                    .textFieldStyle(.roundedBorder)
-                                    .keyboardType(.numberPad)
+                                Text("8443 · HTTPS（固定）")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 0)
                             }
                             HStack {
                                 Text("密钥").font(.subheadline).frame(width: 76, alignment: .leading)
@@ -94,7 +96,7 @@ struct OnboardingView: View {
                         .opacity(canBind ? 1 : 0.5)
                     }
 
-                    Text("掌机需已联网，并与手机处于同一局域网。")
+                    Text("掌机需已联网，并与手机处于同一局域网。App 只通过 HTTPS 8443 连接，并固定校验设备证书指纹。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -105,18 +107,16 @@ struct OnboardingView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 host = model.host
-                port = String(model.port)
                 key = model.pairKey
             }
         }
     }
 
     private func bind() {
-        let h = host.trimmingCharacters(in: .whitespaces)
-        let p = Int(port) ?? 8080
+        let h = host.trimmingCharacters(in: .whitespacesAndNewlines)
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !h.isEmpty, !k.isEmpty else { return }
-        model.bind(host: h, port: p, key: k)
+        guard TLSAuth.isValidHost(h), !k.isEmpty else { return }
+        model.bind(host: h, key: k)
     }
 }
 
